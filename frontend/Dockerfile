@@ -9,6 +9,8 @@ COPY . .
 # reenvía al backend, así que no hace falta CORS ni conocer la URL del backend al compilar.
 FROM dev AS build
 ENV VITE_API_BASE_URL=/api
+# Muestra el botón «Llenar con una persona de prueba» (despliegue de demostración).
+ENV VITE_DEMO_TOOLS=true
 RUN npm run build
 
 # Producción (Cloud Run): nginx sirve la SPA y hace de proxy de /api hacia el backend.
