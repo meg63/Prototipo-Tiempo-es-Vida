@@ -59,6 +59,19 @@ contenedor `backend` y tarda milisegundos por caso.
   (`model_state_dict.pt`, `inference_config.json`). Para publicar un modelo nuevo basta
   con reemplazar esos dos archivos por los de la corrida entrenada.
 
+### Recomendación personalizada con IA (Gemini)
+
+Debajo del resultado, la sección «Qué se recomienda hacer» muestra orientaciones fijas
+(`backend/api/services/ecg_orientaciones.py`, pendientes de validación clínica) y, si hay
+clave configurada, una tarjeta generada con Gemini (`backend/api/services/ecg_recomendacion_ia.py`).
+
+- Se activa con `GEMINI_API_KEY` en `.env` (opcional `GEMINI_MODEL`, por defecto
+  `gemini-3.8-flash`). Sin clave, la tarjeta no aparece y lo demás funciona igual.
+- A Gemini se envían los puntajes del ECG, edad, sexo y el perfil cardiovascular. Nunca
+  nombre, correo, código de participante, síntomas ni el archivo del ECG.
+- Se genera una vez por caso (`POST /api/ecg/<id>/recomendacion-ia/`) y se guarda en
+  `recomendacion_ia`; el panel profesional puede ver lo que se mostró.
+
 Después de actualizar la rama, reconstruir el backend (instala PyTorch CPU) y migrar:
 
 ```powershell

@@ -812,6 +812,12 @@ class CasosECG(models.Model):
         default="Resultado experimental con datos de PTB-XL. No es un diagnóstico."
     )
 
+    # Recomendación personalizada generada con Gemini (services/ecg_recomendacion_ia).
+    # Se guarda la primera respuesta para no repetir la llamada y para auditar lo mostrado.
+    recomendacion_ia = models.JSONField(default=dict, blank=True)
+    recomendacion_ia_modelo = models.CharField(max_length=60, blank=True, default="")
+    recomendacion_ia_generada_en = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         ordering = ["-fecha_carga"]
         verbose_name = "Caso ECG"

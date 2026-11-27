@@ -7,6 +7,7 @@ from rest_framework import serializers
 from .models import (
     CasosECG,
     Consentimiento,
+    EstadoProcesamientoECG,
     EvaluacionPeriodica,
     PerfilCardiovascular,
     RecomendacionCatalogo,
@@ -14,6 +15,7 @@ from .models import (
     RegistroDiario,
 )
 from .services.ecg_ia import ErrorPaquete, inspeccionar_zip
+from .services.ecg_orientaciones import orientaciones_para
 
 User = get_user_model()
 
@@ -276,6 +278,7 @@ class EvaluacionPeriodicaSerializer(serializers.ModelSerializer):
 
 class ResultadoECGSerializer(serializers.ModelSerializer):
     resultados_por_superclase = serializers.SerializerMethodField()
+    orientaciones = serializers.SerializerMethodField()
 
     class Meta:
         model = CasosECG
@@ -284,17 +287,22 @@ class ResultadoECGSerializer(serializers.ModelSerializer):
             "estado_procesamiento", "mensaje_error", "estado_revision", "prioridad_ia",
             "norm_prob", "mi_prob", "sttc_prob", "cd_prob", "hyp_prob",
             *CAMPOS_RESULTADO_IA,
-            "resultados_por_superclase", "aviso_limitaciones",
+            "resultados_por_superclase", "orientaciones", "aviso_limitaciones",
         )
         read_only_fields = (
             "id", "fecha_carga", "estado_procesamiento", "mensaje_error", "estado_revision",
             "prioridad_ia", "norm_prob", "mi_prob", "sttc_prob", "cd_prob", "hyp_prob",
             *CAMPOS_RESULTADO_IA,
-            "resultados_por_superclase", "aviso_limitaciones",
+            "resultados_por_superclase", "orientaciones", "aviso_limitaciones",
         )
 
     def get_resultados_por_superclase(self, obj):
         return obj.obtener_resultados_por_superclase()
+
+    def get_orientaciones(self, obj):
+        if obj.estado_procesamiento != EstadoProcesamientoECG.COMPLETADO:
+            return []
+        return orientaciones_para(obj.etiquetas_ia)
 
     def validate_archivo_ecg(self, archivo):
         """Acepta un .zip con el par WFDB (.hea + .dat) de un caso de prueba PTB-XL."""
@@ -330,6 +338,7 @@ class CasoECGProfesionalSerializer(serializers.ModelSerializer):
             *CAMPOS_RESULTADO_IA,
             "resultados_por_superclase", "etiqueta_referencia", "superclases_modificadas",
             "notas_medico", "revisado_por", "fecha_revision", "tiempo_revision_seg",
+            "recomendacion_ia", "recomendacion_ia_modelo", "recomendacion_ia_generada_en",
             "aviso_limitaciones",
         )
         read_only_fields = fields

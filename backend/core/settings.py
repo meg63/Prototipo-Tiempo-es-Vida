@@ -171,8 +171,14 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "auth_login": "5/min",
         "auth_register": "10/hour",
+        "ecg_recomendacion_ia": "20/hour",
     },
 }
+
+# Recomendación personalizada del ECG con Gemini (api/services/ecg_recomendacion_ia.py).
+# Sin GEMINI_API_KEY la función queda desactivada y solo se ven las orientaciones fijas.
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 
 
 cors_allowed_origins = os.getenv('DJANGO_CORS_ALLOWED_ORIGINS', '')

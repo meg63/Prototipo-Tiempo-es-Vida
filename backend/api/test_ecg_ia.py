@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import wfdb
@@ -18,6 +20,8 @@ from rest_framework.test import APIClient
 from .models import CasosECG, Consentimiento, CustomUser, RolUsuario
 from .services.ecg_ia import ErrorPaquete, analizar_zip, inspeccionar_zip
 from .services.ecg_ia.senal import ORDEN_DERIVACIONES
+from .services.ecg_orientaciones import orientaciones_para
+from .services.ecg_recomendacion_ia import ErrorRecomendacionIA, RecomendacionIA, RecomendacionItem
 
 FS = 100
 CLASES = ["NORM", "MI", "STTC", "CD", "HYP"]
@@ -96,8 +100,34 @@ class ServicioECGTests(TestCase):
             self.assertTrue(all(p.parent == destino for p in Path(tmp).rglob("*") if p.is_file()))
 
 
-@override_settings(MEDIA_ROOT=MEDIA_TMP)
-class CargaECGAPITests(TestCase):
+class OrientacionesECGTests(TestCase):
+    def codigos(self, etiquetas):
+        return [item["codigo"] for item in orientaciones_para(etiquetas)]
+
+    def test_solo_norm(self):
+        self.assertEqual(self.codigos(["NORM"]), ["ECG-NORM", "ECG-SINTOMAS"])
+
+    def test_ninguna_marcada(self):
+        self.assertEqual(self.codigos([]), ["ECG-NO-CONCLUYENTE", "ECG-SINTOMAS"])
+        self.assertEqual(self.codigos(None), ["ECG-NO-CONCLUYENTE", "ECG-SINTOMAS"])
+
+    def test_alteraciones_en_orden_y_sin_refuerzo_normal(self):
+        # Resultado mixto: priman las alteraciones; NORM no agrega su refuerzo.
+        self.assertEqual(
+            self.codigos(["HYP", "NORM", "MI"]),
+            ["ECG-MI", "ECG-HYP", "ECG-CONSULTA", "ECG-SINTOMAS"],
+        )
+
+    def test_sintomas_es_alerta_y_todo_pendiente_de_validacion(self):
+        items = orientaciones_para(["STTC", "CD"])
+        self.assertEqual([i["tipo"] for i in items], ["orientacion"] * 3 + ["alerta"])
+        self.assertEqual({i["estado_validacion"] for i in items}, {"pendiente_validacion_clinica"})
+        self.assertEqual([i["superclase"] for i in items[:2]], ["STTC", "CD"])
+
+
+class PacienteECGMixin:
+    """Paciente autenticado con consentimiento y un atajo para subir un .zip."""
+
     def setUp(self):
         self.client = APIClient()
         self.paciente = CustomUser.objects.create_user(
@@ -121,6 +151,9 @@ class CargaECGAPITests(TestCase):
             format="multipart",
         )
 
+
+@override_settings(MEDIA_ROOT=MEDIA_TMP)
+class CargaECGAPITests(PacienteECGMixin, TestCase):
     def test_carga_valida_ejecuta_el_modelo(self):
         r = self.subir(zip_wfdb())
         self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.data)
@@ -186,8 +219,83 @@ class CargaECGAPITests(TestCase):
         self.assertEqual(r.status_code, status.HTTP_422_UNPROCESSABLE_ENTITY)
         self.assertIn("V3", r.data["detail"])
 
+    def test_resultado_incluye_orientaciones(self):
+        r = self.subir(zip_wfdb())
+        self.assertEqual(r.data["orientaciones"], orientaciones_para(r.data["etiquetas_ia"]))
+        self.assertEqual(r.data["orientaciones"][-1]["codigo"], "ECG-SINTOMAS")
+
+    def test_ecg_con_error_no_tiene_orientaciones(self):
+        senal = senal_sintetica()
+        senal[:, 8] = 0.0
+        r = self.subir(zip_wfdb(senal=senal))
+        self.assertEqual(r.data["orientaciones"], [])
+
     def test_zip_sin_dat_se_rechaza_sin_crear_caso(self):
         r = self.subir(zip_wfdb(incluir_dat=False))
         self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn(".dat", str(r.data["archivo_ecg"]))
         self.assertEqual(CasosECG.objects.count(), 0)
+
+
+RESPUESTA_FALSA = RecomendacionIA(
+    resumen="El modelo marcó un patrón que conviene revisar con un profesional.",
+    recomendaciones=[
+        RecomendacionItem(titulo="Revise el resultado con su médico", texto="Lleve esta pantalla a su cita."),
+        RecomendacionItem(titulo="Reduzca la sal", texto="Usted reportó comer procesados todos los días."),
+    ],
+)
+
+
+@override_settings(MEDIA_ROOT=MEDIA_TMP, GEMINI_API_KEY="clave-de-prueba", GEMINI_MODEL="gemini-prueba")
+class RecomendacionIAAPITests(PacienteECGMixin, TestCase):
+    """Gemini se simula: estas pruebas nunca llaman a la API real."""
+
+    def url(self, caso_id):
+        return f"/api/ecg/{caso_id}/recomendacion-ia/"
+
+    @patch("api.services.ecg_recomendacion_ia._llamar_gemini", return_value=RESPUESTA_FALSA)
+    def test_genera_guarda_y_reutiliza(self, llamar):
+        caso = self.subir(zip_wfdb()).data
+        r = self.client.post(self.url(caso["id"]))
+        self.assertEqual(r.status_code, status.HTTP_200_OK, r.data)
+        self.assertEqual(r.data["recomendacion"]["resumen"], RESPUESTA_FALSA.resumen)
+        self.assertEqual(len(r.data["recomendacion"]["recomendaciones"]), 2)
+        self.assertEqual(r.data["modelo"], "gemini-prueba")
+
+        otra = self.client.post(self.url(caso["id"]))
+        self.assertEqual(otra.data["recomendacion"], r.data["recomendacion"])
+        llamar.assert_called_once()
+
+    @patch("api.services.ecg_recomendacion_ia._llamar_gemini")
+    def test_contexto_sin_datos_identificables(self, llamar):
+        llamar.return_value = RESPUESTA_FALSA
+        caso = self.subir(zip_wfdb()).data
+        self.client.post(self.url(caso["id"]))
+        enviado = json.dumps(llamar.call_args.args[0], ensure_ascii=False)
+        for dato in ("Paciente ECG", "ecg@example.test", "P-ECG-01", ".zip"):
+            self.assertNotIn(dato, enviado)
+        self.assertIn('"edad": 50', enviado)
+        self.assertIn("puntaje_0_100", enviado)
+
+    @patch(
+        "api.services.ecg_recomendacion_ia._llamar_gemini",
+        side_effect=ErrorRecomendacionIA("El servicio de IA no respondió correctamente."),
+    )
+    def test_error_de_gemini_no_guarda_nada(self, _llamar):
+        caso = self.subir(zip_wfdb()).data
+        r = self.client.post(self.url(caso["id"]))
+        self.assertEqual(r.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertEqual(CasosECG.objects.get(pk=caso["id"]).recomendacion_ia, {})
+
+    @override_settings(GEMINI_API_KEY="")
+    def test_sin_clave_responde_503(self):
+        caso = self.subir(zip_wfdb()).data
+        self.assertEqual(self.client.post(self.url(caso["id"])).status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    @patch("api.services.ecg_recomendacion_ia._llamar_gemini")
+    def test_ecg_con_error_responde_409(self, llamar):
+        senal = senal_sintetica()
+        senal[:, 8] = 0.0
+        caso = self.subir(zip_wfdb(senal=senal)).data
+        self.assertEqual(self.client.post(self.url(caso["id"])).status_code, status.HTTP_409_CONFLICT)
+        llamar.assert_not_called()

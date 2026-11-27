@@ -14,6 +14,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
+from .services import ecg_recomendacion_ia as recomendacion_ia
 from .services.ecg_ia import ErrorECG, ErrorPaquete, leer_senal_zip, procesar_caso
 from .services.rules_engine import evaluar_habitos_y_sintomas
 
@@ -386,6 +387,39 @@ class CasoECGSenalPacienteAPIView(VistaAutenticada):
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response(senal)
+
+
+class CasoECGRecomendacionIAAPIView(VistaAutenticada):
+    """Recomendación personalizada con Gemini. Se genera una vez y luego se reutiliza."""
+
+    permission_classes = [IsAuthenticated, EsPaciente, TieneConsentimiento]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ecg_recomendacion_ia"
+
+    def post(self, request, pk):
+        caso = get_object_or_404(CasosECG, pk=pk, paciente=request.user)
+        if caso.recomendacion_ia:
+            return Response(recomendacion_ia.serializar(caso))
+        if caso.estado_procesamiento != EstadoProcesamientoECG.COMPLETADO:
+            return Response(
+                {"detail": "El ECG debe estar analizado para generar la recomendación."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        if not recomendacion_ia.disponible():
+            return Response(
+                {"detail": "La recomendación con IA no está configurada en este servidor."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        # El bloqueo evita dos llamadas a Gemini si llegan dos solicitudes a la vez.
+        with transaction.atomic():
+            caso = CasosECG.objects.select_for_update().get(pk=caso.pk)
+            if not caso.recomendacion_ia:
+                try:
+                    recomendacion_ia.generar_y_guardar(caso)
+                except recomendacion_ia.ErrorRecomendacionIA as exc:
+                    return Response({"detail": exc.mensaje}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response(recomendacion_ia.serializar(caso))
 
 
 # -----------------------------------------------------------------------------

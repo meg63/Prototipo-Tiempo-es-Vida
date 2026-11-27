@@ -457,6 +457,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .tv-ecg-flag { padding: 4px 9px; border: 1px solid var(--tv-line); border-radius: 99px; color: var(--tv-muted); font-size: 10px; font-weight: 800; white-space: nowrap; }
 .tv-ecg-flag.is-flagged { border-color: var(--tv-turquoise-dark); color: var(--tv-turquoise-dark); background: var(--tv-mint); }
 .tv-ecg-meta { margin: 8px 2px 0; font-size: 11px; }
+.tv-ecg-guidance-title { margin: 0 0 6px; color: var(--tv-ink); font-size: 15px; font-weight: 800; }
+.tv-ecg-ai-card { border: 1px solid #BFE0D7; }
+.tv-ecg-ai-list { display: grid; gap: 12px; margin: 0 0 14px; padding: 0; list-style: none; }
+.tv-ecg-ai-list li { display: grid; gap: 3px; padding-left: 12px; border-left: 3px solid var(--tv-mint); font-size: 13px; line-height: 1.5; color: var(--tv-ink); }
+.tv-ecg-ai-list strong { font-size: 14px; }
+.tv-ecg-ai-note { margin: 0; color: var(--tv-muted); font-size: 11px; line-height: 1.45; }
+.tv-engine-alert-urgent { color: #7A2323; background: var(--tv-red-soft); border-color: #F3C9C9; border-left-color: var(--tv-red); }
 
 /* Botón de llenado automático del perfil (solo desarrollo) */
 .tv-demo-fill { display: grid; gap: 6px; margin: 0 0 16px; padding: 12px; border: 1px dashed #A8C9C0; border-radius: 13px; background: #F8FCFA; }

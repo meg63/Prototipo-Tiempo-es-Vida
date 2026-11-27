@@ -27,6 +27,7 @@ urlpatterns = [
     path("ecg/", views.CasosECGPacienteAPIView.as_view(), name="api-ecg-lista-crear"),
     path("ecg/<int:pk>/", views.CasoECGDetallePacienteAPIView.as_view(), name="api-ecg-detalle"),
     path("ecg/<int:pk>/senal/", views.CasoECGSenalPacienteAPIView.as_view(), name="api-ecg-senal"),
+    path("ecg/<int:pk>/recomendacion-ia/", views.CasoECGRecomendacionIAAPIView.as_view(), name="api-ecg-recomendacion-ia"),
 
     # Recomendaciones
     path("catalogo-recomendaciones/", views.CatalogoRecomendacionesAPIView.as_view(), name="api-catalogo-recomendaciones"),

@@ -683,6 +683,90 @@ function EcgTraceCard({ caseId }) {
   );
 }
 
+// Recomendación personalizada con Gemini (perfil + resultado). Complementa las orientaciones
+// fijas: si la IA falla o no está configurada, la tarjeta simplemente no aparece.
+function EcgAiRecommendation({ caseId }) {
+  const [state, setState] = useState({ caseId: null, data: null, error: '' });
+
+  useEffect(() => {
+    let active = true;
+    api.ecg.aiRecommendation(caseId)
+      .then((data) => { if (active) setState({ caseId, data, error: '' }); })
+      .catch((error) => {
+        if (!active) return;
+        // 503: la IA no está configurada en este servidor; no se muestra nada.
+        setState({ caseId, data: null, error: error?.status === 503 ? '' : getApiErrorMessage(error) });
+      });
+    return () => { active = false; };
+  }, [caseId]);
+
+  const current = state.caseId === caseId;
+  const recommendation = current ? state.data?.recomendacion : null;
+  if (current && !recommendation && !state.error) return null;
+
+  return (
+    <SectionCard className="tv-recommendation-card tv-ecg-ai-card">
+      <div className="tv-recommendation-topline">
+        <span className="tv-category-pill">Recomendación personalizada · IA</span>
+        <span className="tv-recommendation-id">GEMINI</span>
+      </div>
+      {!current && <p className="tv-muted" aria-live="polite">Generando una recomendación según su perfil y este resultado…</p>}
+      {current && state.error && <p className="tv-muted">No fue posible generar la recomendación personalizada. {state.error}</p>}
+      {recommendation && (
+        <>
+          <p className="tv-recommendation-text">{recommendation.resumen}</p>
+          <ul className="tv-ecg-ai-list">
+            {recommendation.recomendaciones.map((item) => (
+              <li key={item.titulo}><strong>{item.titulo}</strong><span>{item.texto}</span></li>
+            ))}
+          </ul>
+          <p className="tv-ecg-ai-note">Generada con IA a partir de su perfil y de este resultado. Puede contener errores y no reemplaza la valoración de un profesional.</p>
+        </>
+      )}
+    </SectionCard>
+  );
+}
+
+// Orientaciones según las superclases marcadas (las arma el backend en `orientaciones`).
+function EcgGuidance({ items, rows, caseId }) {
+  if (!items?.length) return null;
+  const names = Object.fromEntries(rows.map((row) => [row.superclase, row.nombre_orientacion]));
+  const guidance = items.filter((item) => item.tipo !== 'alerta');
+  const alerts = items.filter((item) => item.tipo === 'alerta');
+
+  return (
+    <section aria-labelledby="ecg-guidance-title">
+      <div className="tv-engine-results-heading">
+        <div>
+          <p className="tv-eyebrow">SEGÚN EL RESULTADO</p>
+          <h2 id="ecg-guidance-title">Qué se recomienda hacer</h2>
+        </div>
+      </div>
+      <div className="tv-recommendation-list">
+        <EcgAiRecommendation caseId={caseId} />
+        {guidance.map((item) => (
+          <SectionCard key={item.codigo} className="tv-recommendation-card">
+            <div className="tv-recommendation-topline">
+              <span className="tv-category-pill">{item.superclase ? names[item.superclase] || item.superclase : 'Orientación general'}</span>
+              <span className="tv-recommendation-id">{item.codigo}</span>
+            </div>
+            <h3 className="tv-ecg-guidance-title">{item.titulo}</h3>
+            <p className="tv-recommendation-text">{item.texto}</p>
+          </SectionCard>
+        ))}
+        {alerts.map((item) => (
+          <section key={item.codigo} className="tv-engine-alert tv-engine-alert-urgent" role="note">
+            <div className="tv-engine-alert-heading"><strong>{item.titulo}</strong></div>
+            <p>{item.texto}</p>
+            <a className="tv-button tv-button-danger tv-engine-call-link" href="tel:123">Llamar al 123</a>
+          </section>
+        ))}
+      </div>
+      <p className="tv-muted tv-ecg-meta">Orientaciones generales, pendientes de validación por el equipo clínico.</p>
+    </section>
+  );
+}
+
 export function EcgResultPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -749,11 +833,12 @@ export function EcgResultPage() {
           <p className="tv-muted tv-ecg-meta">
             Modelo {caso.version_modelo}{caso.tiempo_procesamiento_ms != null && ` · analizado en ${(caso.tiempo_procesamiento_ms / 1000).toLocaleString('es-CO', { maximumFractionDigits: 2 })} s`}
           </p>
+          <EcgGuidance items={caso.orientaciones} rows={rows} caseId={caso.id} />
         </>
       )}
 
       {caso && <InfoNotice tone="warning">{caso.aviso_limitaciones} El puntaje no es una probabilidad clínica. Si tiene síntomas, consulte a un profesional de la salud.</InfoNotice>}
-      <PrimaryButton onClick={() => navigate('/consejos')}>Ver recomendaciones</PrimaryButton>
+      <PrimaryButton onClick={() => navigate('/consejos')}>Ver recomendaciones de hábitos</PrimaryButton>
       <SecondaryButton to="/ecg">Cargar otro ECG</SecondaryButton>
     </>
   );

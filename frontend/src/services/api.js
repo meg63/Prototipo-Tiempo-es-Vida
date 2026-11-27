@@ -200,6 +200,11 @@ export const api = {
     signal(id) {
       return request(`/ecg/${encodeURIComponent(id)}/senal/`);
     },
+    // Recomendación personalizada con Gemini. La primera vez tarda unos segundos;
+    // después el backend devuelve la que ya guardó.
+    aiRecommendation(id) {
+      return request(`/ecg/${encodeURIComponent(id)}/recomendacion-ia/`, { method: 'POST' });
+    },
     // Sube un .zip con el par WFDB (.hea + .dat). Django ejecuta el modelo en la misma
     // solicitud y devuelve el caso COMPLETADO o en ERROR con mensaje_error.
     upload({ file, casoAsignado }) {
