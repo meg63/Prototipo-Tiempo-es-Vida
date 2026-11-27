@@ -1,0 +1,7 @@
+# Archivos que `gcloud builds submit` no sube a Cloud Build.
+.gcloudignore
+media/
+staticfiles/
+__pycache__/
+*.py[cod]
+.env

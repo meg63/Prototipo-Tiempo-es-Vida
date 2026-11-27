@@ -34,6 +34,16 @@ ALLOWED_HOSTS = [host.strip() for host in allowed_hosts.split(',') if host.strip
 if DEBUG:
     ALLOWED_HOSTS = list(dict.fromkeys(ALLOWED_HOSTS + ['localhost', '127.0.0.1', '[::1]']))
 
+# Orígenes HTTPS desde los que se aceptan formularios con CSRF (p. ej. el admin en Cloud Run).
+csrf_trusted_origins = os.getenv('DJANGO_CSRF_TRUSTED_ORIGINS', '')
+CSRF_TRUSTED_ORIGINS = [o.strip().rstrip('/') for o in csrf_trusted_origins.split(',') if o.strip()]
+
+if not DEBUG:
+    # Cloud Run termina TLS en su proxy y reenvía la petición por HTTP.
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
 
 # Application definition
 
@@ -61,6 +71,9 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
+if not DEBUG:
+    # Sirve los archivos estáticos del admin desde STATIC_ROOT (no hay servidor web aparte).
+    MIDDLEWARE.insert(1, 'whitenoise.middleware.WhiteNoiseMiddleware')
 
 ROOT_URLCONF = 'core.urls'
 
@@ -88,11 +101,12 @@ WSGI_APPLICATION = 'core.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
-        'NAME': 'tiempovida_db',
-        'USER': 'admin',
-        'PASSWORD': 'adminpassword',
-        'HOST': 'db',
-        'PORT': '5432',
+        'NAME': os.getenv('DB_NAME', 'tiempovida_db'),
+        'USER': os.getenv('DB_USER', 'admin'),
+        'PASSWORD': os.getenv('DB_PASSWORD', 'adminpassword'),
+        # En Cloud Run: /cloudsql/<proyecto>:<región>:<instancia> (socket Unix de Cloud SQL).
+        'HOST': os.getenv('DB_HOST', 'db'),
+        'PORT': os.getenv('DB_PORT', '5432'),
     }
 }
 
@@ -132,6 +146,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 
 # Email
@@ -169,5 +184,24 @@ CORS_ALLOWED_ORIGINS = [
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Con GS_BUCKET_NAME (Cloud Run) los ECG cargados se guardan en Cloud Storage, porque el
+# disco del contenedor es efímero. Sin la variable se usa MEDIA_ROOT, como en local.
+GS_BUCKET_NAME = os.getenv("GS_BUCKET_NAME", "")
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+if GS_BUCKET_NAME:
+    STORAGES["default"] = {
+        "BACKEND": "storages.backends.gcloud.GoogleCloudStorage",
+        "OPTIONS": {
+            "bucket_name": GS_BUCKET_NAME,
+            # El bucket es privado y el frontend no abre estas URLs; firmarlas en Cloud Run
+            # exigiría la API IAM SignBlob. Los archivos se leen solo desde el backend.
+            "querystring_auth": False,
+            "file_overwrite": False,
+        },
+    }
 
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"

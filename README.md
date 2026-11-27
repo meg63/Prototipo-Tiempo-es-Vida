@@ -101,6 +101,59 @@ docker compose exec backend python -c "from django.core.management.utils import 
 
 Reemplace `DJANGO_SECRET_KEY` en `.env` por la salida. Esta clave solo debe durar la demostracion.
 
+## Despliegue en Google Cloud (Cloud Run)
+
+Proyecto `tiempo-es-vida`, región `us-east1`:
+
+- App: https://tiempo-frontend-753091364474.us-east1.run.app
+- API y admin de Django: https://tiempo-backend-753091364474.us-east1.run.app/admin/
+
+| Recurso | Nombre |
+|---|---|
+| Frontend (nginx: sirve la SPA y reenvía `/api/` al backend) | Cloud Run `tiempo-frontend` |
+| Backend (gunicorn + Django + modelo ECG) | Cloud Run `tiempo-backend` |
+| Migraciones, recomendaciones y superusuario | Cloud Run Job `tiempo-setup` |
+| PostgreSQL 15 | Cloud SQL `tiempo-db`, base `tiempovida_db`, usuario `tiempo_app` |
+| ECG cargados (privado) | Cloud Storage `gs://tiempo-es-vida-ecgs` |
+| Imágenes | Artifact Registry `us-east1-docker.pkg.dev/tiempo-es-vida/tiempo` |
+| Claves | Secret Manager: `db-password`, `django-secret-key`, `django-superuser-password` |
+
+El superusuario es `admin@tiempo-es-vida.local`. Su contraseña:
+
+```powershell
+gcloud secrets versions access latest --secret=django-superuser-password --project tiempo-es-vida
+```
+
+Las cuentas profesionales se crean o se cambian de rol desde el admin.
+
+### Publicar una nueva versión
+
+Desde la raíz del repositorio, con una etiqueta nueva (`v2`, `v3`…):
+
+```powershell
+$IMG = "us-east1-docker.pkg.dev/tiempo-es-vida/tiempo"; $TAG = "v2"
+gcloud builds submit backend --tag "$IMG/backend:$TAG" --region us-east1 --machine-type=e2-highcpu-8
+gcloud builds submit frontend --tag "$IMG/frontend:$TAG" --region us-east1
+gcloud run deploy tiempo-backend --image "$IMG/backend:$TAG" --region us-east1
+gcloud run deploy tiempo-frontend --image "$IMG/frontend:$TAG" --region us-east1
+# Si hay migraciones nuevas:
+gcloud run jobs update tiempo-setup --image "$IMG/backend:$TAG" --region us-east1
+gcloud run jobs execute tiempo-setup --region us-east1 --wait
+```
+
+`gcloud run deploy` conserva las variables de entorno, secretos y la conexión a Cloud SQL
+de la revisión anterior; solo cambia la imagen.
+
+### Costo
+
+Cloud Run escala a cero cuando no hay tráfico. El costo fijo es Cloud SQL (`db-f1-micro`,
+alrededor de US$10/mes). Para pausarlo entre demostraciones:
+
+```powershell
+gcloud sql instances patch tiempo-db --activation-policy=NEVER    # detener
+gcloud sql instances patch tiempo-db --activation-policy=ALWAYS   # reanudar
+```
+
 ## Despliegue temporal publico con Cloudflare Tunnel
 
 Esta opcion no requiere servidor ni pago para usar la demostracion durante varias horas. El equipo debe permanecer encendido y tener conexion a Internet mientras los tuneles esten activos.

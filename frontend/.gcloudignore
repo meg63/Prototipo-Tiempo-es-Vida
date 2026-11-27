@@ -1,0 +1,4 @@
+# Archivos que `gcloud builds submit` no sube a Cloud Build.
+.gcloudignore
+node_modules/
+dist/
